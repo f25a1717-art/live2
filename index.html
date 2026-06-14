@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Comment Game Wheel</title>
+
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: radial-gradient(circle at top, #3b0764, #09090b 60%);
+    color: white;
+    min-height: 100vh;
+  }
+
+  .container {
+    max-width: 1200px;
+    margin: auto;
+    padding: 25px;
+  }
+
+  h1 {
+    text-align: center;
+    font-size: 38px;
+    color: #f0abfc;
+    text-shadow: 0 0 20px #d946ef;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 25px;
+  }
+
+  .card {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 20px;
+    padding: 20px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 0 25px rgba(217,70,239,0.25);
+  }
+
+  input, textarea {
+    width: 100%;
+    padding: 13px;
+    border-radius: 12px;
+    border: none;
+    margin: 8px 0;
+    font-size: 15px;
+    outline: none;
+  }
+
+  button {
+    padding: 12px 18px;
+    margin: 6px 4px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    font-weight: bold;
+    background: linear-gradient(135deg, #ec4899, #8b5cf6);
+    color: white;
+    box-shadow: 0 0 12px rgba(236,72,153,0.6);
+  }
+
+  button:hover {
+    transform: scale(1.04);
+  }
+
+  .danger {
+    background: linear-gradient(135deg, #ef4444, #991b1b);
+  }
+
+  .green {
+    background: linear-gradient(135deg, #22c55e, #15803d);
+  }
+
+  .wheel-wrap {
+    position: relative;
+    text-align: center;
+  }
+
+  canvas {
+    max-width: 100%;
+    border-radius: 50%;
+    filter: drop-shadow(0 0 25px #d946ef);
+  }
+
+  .pointer {
+    width: 0;
+    height: 0;
+    border-left: 22px solid transparent;
+    border-right: 22px solid transparent;
+    border-top: 38px solid #facc15;
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    transform: translateX(-50%);
+    filter: drop-shadow(0 0 10px #facc15);
+    z-index: 5;
+  }
+
+  #winner {
+    text-align: center;
+    font-size: 28px;
+    color: #86efac;
+    margin-top: 18px;
+    text-shadow: 0 0 12px #22c55e;
+  }
+
+  .stats {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-weight: bold;
+  }
+
+  .comment-list, .winner-list {
+    max-height: 260px;
+    overflow-y: auto;
+  }
+
+  .item {
+    background: rgba(255,255,255,0.1);
+    padding: 10px;
+    border-radius: 10px;
+    margin: 7px 0;
+  }
+
+  .small {
+    font-size: 13px;
+    color: #d4d4d8;
+  }
+
+  @media(max-width: 900px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+
+<body>
+<div class="container">
+  <h1>🎡 TikTok Live Random Game Wheel</h1>
+
+  <div class="layout">
+
+    <div class="card">
+      <h2>Masukkan Comment / Jawapan Game</h2>
+
+      <input id="commentInput" placeholder="Contoh: nasi lemak, kucing, Korea, random answer..." />
+
+      <button onclick="addComment()">Add Comment</button>
+      <button class="green" onclick="spinWheel()">SPIN WHEEL</button>
+      <button onclick="demoComment()">Demo Auto Comment</button>
+      <button class="danger" onclick="clearAll()">Clear All</button>
+
+      <h3>Paste Banyak Comment</h3>
+      <textarea id="bulkInput" rows="5" placeholder="Satu comment satu line"></textarea>
+      <button onclick="addBulkComments()">Add Bulk</button>
+
+      <div class="stats">
+        <span>Total Comment: <span id="totalCount">0</span></span>
+        <span>Duplicate: <span id="duplicateCount">0</span></span>
+      </div>
+
+      <h3>Senarai Comment</h3>
+      <div id="commentList" class="comment-list"></div>
+    </div>
+
+    <div class="card wheel-wrap">
+      <div class="pointer"></div>
+      <canvas id="wheelCanvas" width="400" height="400"></canvas>
+      <div id="winner">Winner akan keluar di sini</div>
+
+      <h3>Winner History</h3>
+      <div id="winnerHistory" class="winner-list"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  let comments = [];
+  let winners = [];
+  let duplicateCount = 0;
+  let rotation = 0;
+  let isSpinning = false;
+
+  const canvas = document.getElementById("wheelCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const colors = [
+    "#ec4899", "#8b5cf6", "#06b6d4", "#22c55e",
+    "#facc15", "#f97316", "#ef4444", "#14b8a6"
+  ];
+
+  function addComment() {
+    const input = document.getElementById("commentInput");
+    const text = input.value.trim();
+
+    if (!text) return;
+
+    addToList(text);
+    input.value = "";
+  }
+
+  function addBulkComments() {
+    const text = document.getElementById("bulkInput").value.trim();
+
+    if (!text) return;
+
+    text.split("\n").forEach(line => {
+      const clean = line.trim();
+      if (clean) addToList(clean);
+    });
+
+    document.getElementById("bulkInput").value = "";
+  }
+
+  function addToList(text) {
+    const lowerText = text.toLowerCase();
+
+    const exist = comments.some(c => c.toLowerCase() === lowerText);
+
+    if (exist) {
+      duplicateCount++;
+    } else {
+      comments.push(text);
+    }
+
+    updateUI();
+    drawWheel();
+  }
+
+  function updateUI() {
+    document.getElementById("totalCount").innerText = comments.length;
+    document.getElementById("duplicateCount").innerText = duplicateCount;
+
+    const list = document.getElementById("commentList");
+    list.innerHTML = "";
+
+    comments.forEach((comment, index) => {
+      list.innerHTML += `
+        <div class="item">
+          <b>${index + 1}.</b> ${comment}
+          <div class="small">Game answer / comment</div>
+        </div>
+      `;
+    });
+  }
+
+  function drawWheel() {
+    const center = canvas.width / 2;
+    const radius = center - 10;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (comments.length === 0) {
+      ctx.beginPath();
+      ctx.arc(center, center, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#27272a";
+      ctx.fill();
+
+      ctx.fillStyle = "white";
+      ctx.font = "bold 26px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("WAITING", center, center - 5);
+      ctx.fillText("COMMENTS", center, center + 30);
+      return;
+    }
+
+    const slice = (Math.PI * 2) / comments.length;
+
+    comments.forEach((comment, i) => {
+      const angle = i * slice;
+
+      ctx.beginPath();
+      ctx.moveTo(center, center);
+      ctx.arc(center, center, radius, angle, angle + slice);
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(center, center);
+      ctx.rotate(angle + slice / 2);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "white";
+      ctx.font = "bold 14px Arial";
+
+      let text = comment.length > 18 ? comment.substring(0, 18) + "..." : comment;
+      ctx.fillText(text, radius - 15, 5);
+      ctx.restore();
+    });
+
+    ctx.beginPath();
+    ctx.arc(center, center, 45, 0, Math.PI * 2);
+    ctx.fillStyle = "#111827";
+    ctx.fill();
+
+    ctx.fillStyle = "white";
+    ctx.font = "bold 18px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("SPIN", center, center + 6);
+  }
+
+  function spinWheel() {
+    if (comments.length === 0) {
+      alert("Masukkan comment dulu!");
+      return;
+    }
+
+    if (isSpinning) return;
+
+    isSpinning = true;
+
+    const randomIndex = Math.floor(Math.random() * comments.length);
+    const winner = comments[randomIndex];
+
+    const extra = 360 * 6;
+    const randomDegree = Math.floor(Math.random() * 360);
+    rotation += extra + randomDegree;
+
+    canvas.style.transition = "transform 4s cubic-bezier(0.17, 0.67, 0.15, 1)";
+    canvas.style.transform = `rotate(${rotation}deg)`;
+
+    document.getElementById("winner").innerText = "Spinning...";
+
+    setTimeout(() => {
+      document.getElementById("winner").innerText = "🎉 Winner: " + winner;
+      winners.unshift(winner);
+      updateWinnerHistory();
+      isSpinning = false;
+    }, 4200);
+  }
+
+  function updateWinnerHistory() {
+    const box = document.getElementById("winnerHistory");
+    box.innerHTML = "";
+
+    winners.forEach((winner, index) => {
+      box.innerHTML += `
+        <div class="item">
+          🏆 ${index + 1}. ${winner}
+        </div>
+      `;
+    });
+  }
+
+  function clearAll() {
+    comments = [];
+    winners = [];
+    duplicateCount = 0;
+    rotation = 0;
+
+    canvas.style.transition = "none";
+    canvas.style.transform = "rotate(0deg)";
+
+    document.getElementById("winner").innerText = "Winner akan keluar di sini";
+    document.getElementById("winnerHistory").innerHTML = "";
+
+    updateUI();
+    drawWheel();
+  }
+
+  function demoComment() {
+    const demo = [
+      "ayam goreng",
+      "kucing oren",
+      "Malaysia",
+      "durian",
+      "ghost",
+      "pink flower",
+      "ice cream",
+      "nasi lemak",
+      "harimau",
+      "Korea"
+    ];
+
+    const random = demo[Math.floor(Math.random() * demo.length)];
+    addToList(random);
+  }
+
+  // Untuk tekan ENTER terus add comment
+  document.getElementById("commentInput").addEventListener("keydown", function(e) {
+    if (e.key === "Enter") {
+      addComment();
+    }
+  });
+
+  drawWheel();
+
+  /*
+    NANTI KALAU NAK SAMBUNG DENGAN TIKTOK LIVE:
+
+    1. Backend akan ambil comment TikTok Live.
+    2. Backend hantar comment ke website melalui WebSocket.
+    3. Code bawah ni boleh aktifkan semula.
+
+    const socket = new WebSocket("ws://localhost:3000");
+
+    socket.onmessage = function(event) {
+      const comment = event.data.trim();
+      if (comment) {
+        addToList(comment);
+      }
+    };
+  */
+</script>
+
+</body>
+</html>
